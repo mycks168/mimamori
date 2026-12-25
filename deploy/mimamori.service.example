@@ -1,0 +1,21 @@
+# systemd ユーザサービス用ユニット雛形
+# 配置先例: ~/.config/systemd/user/mimamori.service
+#
+# WorkingDirectory と ExecStart のパスは、実際に clone したディレクトリへ書き換えてください。
+
+[Unit]
+Description=mimamori SwitchBot Monitoring Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/mimamori
+Environment=MIMAMORI_HOST=127.0.0.1
+Environment=MIMAMORI_PORT=8790
+ExecStart=/path/to/mimamori/.venv/bin/mimamori-server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

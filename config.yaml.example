@@ -1,0 +1,53 @@
+# mimamori 設定ファイルサンプル
+# コピー先: ~/.config/mimamori/config.yaml
+
+timezone: Asia/Tokyo
+
+# 監視対象にする SwitchBot デバイス一覧
+# 空（[]）のままにすると、Webhook で届くすべてのセンサーイベントを記録します。
+# デバイス ID は `uv run mimamori devices` で確認できます。
+watched_devices:
+  - device_id: "AABBCCDDEEFF"
+    label: "冷蔵庫"
+    role: "activity"      # activity（開閉・人感） | temperature（温湿度） | both
+  - device_id: "112233445566"
+    label: "リビングハブ"
+    role: "temperature"
+
+# 温湿度ポーリングおよび定期判定の間隔（分）
+temperature_poll_interval_minutes: 15
+check_interval_minutes: 10
+
+# 見守り判定ルール
+rules:
+  active_start_hour: 6       # 活動時間帯の開始時 (0-23)
+  active_end_hour: 22        # 活動時間帯の終了時 (1-24)
+  inactivity_hours: 8        # 活動時間帯の無反応しきい値（時間）
+  morning_deadline_hour: 10  # 当日初反応の期限時刻 (0-23、null で無効)
+  max_temperature_c: 29.0    # 高温アラートしきい値（null で無効）
+  min_temperature_c: 10.0    # 低温アラートしきい値（null で無効）
+  daily_summary_hour: 21     # 日次サマリー送信時刻 (0-23、null で無効)
+  alert_cooldown_minutes: 180
+
+# 通知プラグイン設定（複数同時に有効化可能）
+notifiers:
+  - type: log
+    enabled: true
+
+  - type: webhook
+    enabled: false
+    url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+    payload_format: "slack"  # slack | json
+    timeout_seconds: 10
+
+  - type: smtp
+    enabled: false
+    host: "smtp.example.com"
+    port: 587
+    use_tls: true
+    username: "user@example.com"
+    password_file: "~/.config/mimamori/smtp_password"
+    from_address: "mimamori@example.com"
+    to_addresses:
+      - "family@example.com"
+    timeout_seconds: 10

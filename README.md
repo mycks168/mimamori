@@ -21,7 +21,13 @@ uv sync
 
 設定ファイルおよび認証情報は `$HOME/.config/mimamori/` に配置します（秘密ファイルは権限 `600` 推奨）。
 
-- `$HOME/.config/mimamori/config.yaml`: 監視対象デバイス・判定しきい値・通知プラグイン設定
+```bash
+mkdir -p ~/.config/mimamori
+cp config.yaml.example ~/.config/mimamori/config.yaml
+chmod 600 ~/.config/mimamori/config.yaml
+```
+
+- `$HOME/.config/mimamori/config.yaml`: 監視対象デバイス・判定しきい値・通知プラグイン設定（`config.yaml.example` を参照）
 - `$HOME/.config/mimamori/api_token`: REST API 用 Bearer トークン（未作成時は初回起動時に自動生成）
 - `$HOME/.config/mimamori/webhook_secret`: SwitchBot Webhook 受信パス用の秘密文字列（未作成時は初回起動時に自動生成）
 - `$HOME/.config/mimamori/switchbot_token`: SwitchBot アプリで取得したトークン
@@ -40,13 +46,36 @@ uv run mimamori webhook-setup --url "https://<公開ホスト>/api/webhook/switc
 uv run mimamori webhook-status
 ```
 
-### 4. サーバ起動と画面確認
+### 4. サーバ起動（手動 / systemd 常駐）
+
+#### 手動起動（動作確認用）
 
 ```bash
 uv run mimamori serve --host 127.0.0.1 --port 8790
 ```
 
 ブラウザで `http://127.0.0.1:8790/` を開くと見守りダッシュボードが表示されます。
+
+#### systemd での常駐起動（ユーザサービス）
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/mimamori.service.example ~/.config/systemd/user/mimamori.service
+# ~/.config/systemd/user/mimamori.service 内の /path/to/mimamori を実パスへ書き換える
+
+systemctl --user daemon-reload
+systemctl --user enable --now mimamori.service
+systemctl --user status mimamori.service
+
+# ログアウト後も動かし続ける場合
+sudo loginctl enable-linger "$USER"
+```
+
+ログ確認:
+
+```bash
+journalctl --user -u mimamori.service -f
+```
 
 ### 5. 手動での判定実行
 
