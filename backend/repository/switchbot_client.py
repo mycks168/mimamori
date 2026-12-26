@@ -12,7 +12,7 @@ import uuid
 import httpx
 
 from backend.common.errors import ConfigError, ExternalApiError
-from backend.entity.models import SwitchBotDeviceInfo, TemperatureReading
+from backend.entity.models import DeviceStatusSnapshot, SwitchBotDeviceInfo, TemperatureReading
 
 SWITCHBOT_API_BASE_URL = "https://api.switch-bot.com"
 SWITCHBOT_TIMEOUT_SECONDS = 12.0
@@ -95,20 +95,38 @@ class SwitchBotClient:
             )
         return devices
 
-    def fetch_temperature(self, device_id: str, device_label: str) -> TemperatureReading | None:
-        """指定デバイスの最新温湿度を取得する（温度未対応機器の場合は None）。"""
+    def fetch_device_status(self, device_id: str, device_label: str) -> DeviceStatusSnapshot:
+        """指定デバイスの温湿度・明るさ・電池残量を 1 回の API 呼び出しで取得する。"""
         body = self._request_json("GET", f"/v1.1/devices/{device_id}/status")
         raw_temp = body.get("temperature")
-        if not isinstance(raw_temp, (int, float)) or isinstance(raw_temp, bool):
-            return None
+        temperature_c = float(raw_temp) if isinstance(raw_temp, (int, float)) and not isinstance(raw_temp, bool) else None
         raw_humidity = body.get("humidity")
         humidity_pct = int(raw_humidity) if isinstance(raw_humidity, (int, float)) and not isinstance(raw_humidity, bool) else None
-        return TemperatureReading(
+        raw_brightness = body.get("brightness")
+        brightness = raw_brightness.strip().lower() if isinstance(raw_brightness, str) and raw_brightness.strip() else None
+        raw_battery = body.get("battery")
+        battery_pct = int(raw_battery) if isinstance(raw_battery, (int, float)) and not isinstance(raw_battery, bool) else None
+        return DeviceStatusSnapshot(
             device_id=device_id.upper(),
             device_label=device_label,
-            temperature_c=float(raw_temp),
+            temperature_c=temperature_c,
             humidity_pct=humidity_pct,
+            brightness=brightness,
+            battery_pct=battery_pct,
             recorded_at_utc=datetime.now(tz=UTC),
+        )
+
+    def fetch_temperature(self, device_id: str, device_label: str) -> TemperatureReading | None:
+        """指定デバイスの最新温湿度を取得する（温度未対応機器の場合は None）。"""
+        snapshot = self.fetch_device_status(device_id, device_label)
+        if snapshot.temperature_c is None:
+            return None
+        return TemperatureReading(
+            device_id=snapshot.device_id,
+            device_label=snapshot.device_label,
+            temperature_c=snapshot.temperature_c,
+            humidity_pct=snapshot.humidity_pct,
+            recorded_at_utc=snapshot.recorded_at_utc,
         )
 
     def setup_webhook(self, url: str) -> None:

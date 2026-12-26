@@ -49,6 +49,7 @@ rules:
   morning_deadline_hour: 10 # 当日初反応の期限時刻 (0-23、null で無効)
   max_temperature_c: 29.0   # 高温アラートしきい値（null で無効）
   min_temperature_c: 10.0   # 低温アラートしきい値（null で無効）
+  min_battery_pct: 20       # 低電池アラートしきい値（%、null で無効）
   daily_summary_hour: 21    # 日次サマリー送信時刻 (0-23、null で無効)
   alert_cooldown_minutes: 180
 notifiers:
@@ -81,6 +82,7 @@ notifiers:
 |---|---|---|
 | `sensor_events` | `id`, `device_id`, `device_label`, `device_type`, `event_kind`, `detail`, `recorded_at_utc` | 開閉・人感などの活動イベント履歴 |
 | `temperature_readings` | `id`, `device_id`, `device_label`, `temperature_c`, `humidity_pct`, `recorded_at_utc` | 室温・湿度履歴 |
+| `device_statuses` | `device_id`, `device_label`, `brightness`, `battery_pct`, `updated_at_utc` | 各センサーの最新明るさ・電池残量（変化検知と画面表示に使用） |
 | `alert_history` | `id`, `alert_key`, `alert_kind`, `severity`, `title`, `message`, `sent_at_utc` | 送信済みアラート・日次サマリー履歴（重複送信抑止に使用） |
 
 ## 4. 外部 API 仕様
@@ -103,8 +105,9 @@ notifiers:
 1. **無反応検知（`inactivity`）**: 現在時刻が活動時間帯（`active_start_hour`〜`active_end_hour`）内であり、全活動対象センサーの最終反応から `inactivity_hours` 時間以上経過している場合に警告通知。
 2. **朝の未活動検知（`morning_missing`）**: 現在時刻が `morning_deadline_hour` 以降かつ `active_end_hour` 未満であり、当日の活動イベントが 0 件の場合に警告通知。
 3. **室温異常検知（`high_temp` / `low_temp`）**: 最新の室温測定値が `max_temperature_c` 以上または `min_temperature_c` 以下の場合に警告通知。
-4. **日次サマリー（`daily_summary`）**: 当日の `daily_summary_hour` 時以降で当日未送信の場合、当日の活動件数・最終活動時刻・最高/最低室温を通知。
-5. **重複通知抑止**: `alert_key` ごとに `alert_cooldown_minutes` 以内の再通知を抑止する（日次サマリーは日付キーにより 1 日 1 回のみ送信）。
+4. **低電池検知（`low_battery`）**: センサーの電池残量が `min_battery_pct`（既定 20%）以下の場合に警告通知。
+5. **日次サマリー（`daily_summary`）**: 当日の `daily_summary_hour` 時以降で当日未送信の場合、当日の活動件数・最終活動時刻・最高/最低室温を通知。
+6. **重複通知抑止**: `alert_key` ごとに `alert_cooldown_minutes` 以内の再通知を抑止する（日次サマリーは日付キーにより 1 日 1 回のみ送信）。
 
 ## 6. 通知プラグインインタフェース
 

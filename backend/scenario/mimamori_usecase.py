@@ -10,6 +10,7 @@ from backend.common.logging import log_event
 from backend.dto.models import (
     AlertResponse,
     CheckRunResponse,
+    DeviceStatusResponse,
     EventsListResponse,
     SensorEventResponse,
     StatusResponse,
@@ -20,6 +21,7 @@ from backend.dto.models import (
 from backend.entity.models import (
     AlertRecord,
     AppConfig,
+    DeviceStatusSnapshot,
     NotificationMessage,
     NotificationPlugin,
     SensorEvent,
@@ -51,6 +53,23 @@ def _to_temperature_response(reading: TemperatureReading) -> TemperatureReadingR
         temperature_c=reading.temperature_c,
         humidity_pct=reading.humidity_pct,
         recorded_at_utc=reading.recorded_at_utc.astimezone(UTC).isoformat(),
+    )
+
+
+BRIGHTNESS_LABELS: dict[str, str] = {
+    "bright": "明るくなりました",
+    "dim": "暗くなりました",
+}
+
+
+def _to_device_status_response(status: DeviceStatusSnapshot) -> DeviceStatusResponse:
+    """DeviceStatusSnapshot を API 応答 DTO へ変換する。"""
+    return DeviceStatusResponse(
+        device_id=status.device_id,
+        device_label=status.device_label,
+        brightness=status.brightness,
+        battery_pct=status.battery_pct,
+        updated_at_utc=status.recorded_at_utc.astimezone(UTC).isoformat(),
     )
 
 
@@ -106,25 +125,53 @@ class MimamoriUseCase:
             recorded_temperatures=len(parsed.temperatures),
         )
 
-    def _poll_temperatures(self) -> int:
-        """温湿度監視対象デバイスから最新温湿度を取得して記録する。"""
+    def _record_brightness_change(self, snapshot: DeviceStatusSnapshot) -> None:
+        """明るさが前回記録値から変化した場合のみタイムラインイベントを記録する。"""
+        if snapshot.brightness is None:
+            return
+        previous = self._store.get_device_status(snapshot.device_id)
+        if previous is not None and previous.brightness == snapshot.brightness:
+            return
+        detail = BRIGHTNESS_LABELS.get(snapshot.brightness, f"明るさ: {snapshot.brightness}")
+        self._store.add_sensor_event(
+            SensorEvent(
+                device_id=snapshot.device_id,
+                device_label=snapshot.device_label,
+                device_type="StatusPoll",
+                event_kind="brightness",
+                detail=detail,
+                recorded_at_utc=snapshot.recorded_at_utc,
+            )
+        )
+
+    def _poll_device_statuses(self) -> int:
+        """監視対象デバイスの温湿度・明るさ・電池残量を取得して記録する。"""
         if self._switchbot is None:
             return 0
         if not self._config.switchbot_token or not self._config.switchbot_secret:
             return 0
-        polled_count = 0
+        polled_temps = 0
         for device in self._config.watched_devices:
-            if device.role not in ("temperature", "both"):
-                continue
             try:
-                reading = self._switchbot.fetch_temperature(device.device_id, device.label)
+                snapshot = self._switchbot.fetch_device_status(device.device_id, device.label)
             except ExternalApiError as exc:
-                log_event("WARNING", "temperature_poll_failed", {"device_id": device.device_id, "detail": exc.detail})
+                log_event("WARNING", "device_status_poll_failed", {"device_id": device.device_id, "detail": exc.detail})
                 continue
-            if reading is not None:
-                self._store.add_temperature_reading(reading)
-                polled_count += 1
-        return polled_count
+            if snapshot.temperature_c is not None and device.role in ("temperature", "both"):
+                self._store.add_temperature_reading(
+                    TemperatureReading(
+                        device_id=snapshot.device_id,
+                        device_label=snapshot.device_label,
+                        temperature_c=snapshot.temperature_c,
+                        humidity_pct=snapshot.humidity_pct,
+                        recorded_at_utc=snapshot.recorded_at_utc,
+                    )
+                )
+                polled_temps += 1
+            if snapshot.brightness is not None or snapshot.battery_pct is not None:
+                self._record_brightness_change(snapshot)
+                self._store.upsert_device_status(snapshot)
+        return polled_temps
 
     def _should_send_alert(self, message: NotificationMessage, now_utc: datetime) -> bool:
         """クールダウン期間内または当日送信済みでないかを判定する。"""
@@ -158,7 +205,7 @@ class MimamoriUseCase:
     ) -> CheckRunResponse:
         """温湿度取得・見守り異常判定・通知送信を 1 サイクル実行する。"""
         current_utc = now_utc or datetime.now(tz=UTC)
-        polled_count = self._poll_temperatures() if poll_temperatures else 0
+        polled_count = self._poll_device_statuses() if poll_temperatures else 0
         day_start_utc = _start_of_local_day_utc(current_utc, self._config.timezone)
 
         evaluation_input = EvaluationInput(
@@ -169,6 +216,7 @@ class MimamoriUseCase:
             today_events=tuple(self._store.list_sensor_events(day_start_utc, limit=500)),
             latest_temperature=self._store.get_latest_temperature_reading(),
             today_temperatures=tuple(self._store.list_temperature_readings(day_start_utc)),
+            device_statuses=tuple(self._store.list_device_statuses()),
         )
         candidates = evaluate_monitoring_alerts(evaluation_input)
 
@@ -217,6 +265,7 @@ class MimamoriUseCase:
             hours_since_last_activity=hours_since,
             today_event_count=len(today_events),
             latest_temperature=_to_temperature_response(latest_temp) if latest_temp else None,
+            device_statuses=[_to_device_status_response(item) for item in self._store.list_device_statuses()],
             recent_alerts=[_to_alert_response(item) for item in recent_alerts],
         )
 

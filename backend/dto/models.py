@@ -41,6 +41,16 @@ class TemperatureReadingResponse(BaseModel):
     recorded_at_utc: str
 
 
+class DeviceStatusResponse(BaseModel):
+    """センサー最新状態（明るさ・電池残量）の応答モデル。"""
+
+    device_id: str
+    device_label: str
+    brightness: str | None
+    battery_pct: int | None
+    updated_at_utc: str
+
+
 class AlertResponse(BaseModel):
     """アラート履歴 1 件の応答モデル。"""
 
@@ -62,6 +72,7 @@ class StatusResponse(BaseModel):
     hours_since_last_activity: float | None
     today_event_count: int
     latest_temperature: TemperatureReadingResponse | None
+    device_statuses: list[DeviceStatusResponse]
     recent_alerts: list[AlertResponse]
 
 

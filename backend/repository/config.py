@@ -143,6 +143,11 @@ def _parse_rules(raw: object) -> MonitoringRules:
             None,
             "rules.min_temperature_c",
         ),
+        min_battery_pct=_parse_optional_int(
+            mapping.get("min_battery_pct") if "min_battery_pct" in mapping else defaults.min_battery_pct,
+            None,
+            "rules.min_battery_pct",
+        ),
         daily_summary_hour=_parse_optional_int(
             mapping.get("daily_summary_hour") if "daily_summary_hour" in mapping else defaults.daily_summary_hour,
             None,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from backend.entity.models import MonitoringRules, SensorEvent, TemperatureReading, WatchedDevice
+from backend.entity.models import DeviceStatusSnapshot, MonitoringRules, SensorEvent, TemperatureReading, WatchedDevice
 from backend.service.monitoring import EvaluationInput, evaluate_monitoring_alerts
 from backend.service.webhook_parser import parse_switchbot_webhook
 
@@ -162,3 +162,37 @@ def test_evaluate_monitoring_alerts_all_rules() -> None:
     )
     assert [item.alert_kind for item in summary_only] == ["daily_summary"]
     assert "室温データなし" in summary_only[0].body
+
+    # 低電池アラート（しきい値以下のみ発火、None / 正常残量はスキップ、ルール無効時は発火なし）
+    statuses = (
+        DeviceStatusSnapshot("D1", "冷蔵庫", None, None, "bright", 15, night_utc),
+        DeviceStatusSnapshot("D2", "トイレ", None, None, "dim", 80, night_utc),
+        DeviceStatusSnapshot("D3", "ハブ", None, None, None, None, night_utc),
+    )
+    battery_alerts = evaluate_monitoring_alerts(
+        EvaluationInput(
+            now_utc=night_utc,
+            timezone="Asia/Tokyo",
+            rules=MonitoringRules(daily_summary_hour=None, min_battery_pct=20),
+            latest_activity=recent_event,
+            today_events=(recent_event,),
+            latest_temperature=normal_temp,
+            today_temperatures=(),
+            device_statuses=statuses,
+        )
+    )
+    assert [item.alert_key for item in battery_alerts] == ["low_battery:D1"]
+
+    disabled_battery = evaluate_monitoring_alerts(
+        EvaluationInput(
+            now_utc=night_utc,
+            timezone="Asia/Tokyo",
+            rules=MonitoringRules(daily_summary_hour=None, min_battery_pct=None),
+            latest_activity=recent_event,
+            today_events=(recent_event,),
+            latest_temperature=normal_temp,
+            today_temperatures=(),
+            device_statuses=statuses,
+        )
+    )
+    assert disabled_battery == []

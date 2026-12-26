@@ -14,11 +14,11 @@ from backend.cli.main import cli_entry, run_cli
 from backend.common.errors import ExternalApiError
 from backend.entity.models import (
     AppConfig,
+    DeviceStatusSnapshot,
     MonitoringRules,
     NotificationMessage,
     NotifierConfig,
     SwitchBotDeviceInfo,
-    TemperatureReading,
     WatchedDevice,
 )
 from backend.main import serve_entry
@@ -50,21 +50,26 @@ def _make_config(tmp_path: Path, switchbot_token: str = "sb-tok", switchbot_secr
 class _StubSwitchBotClient(SwitchBotClient):
     """SwitchBot API 応答を差し替えるテスト用スタブ。"""
 
-    def __init__(self, fail_temp: bool = False) -> None:
+    def __init__(self, fail_temp: bool = False, brightness: str | None = "bright", recorded_at: datetime | None = None) -> None:
         """ダミー認証情報で初期化する。"""
         super().__init__("tok", "sec")
         self._fail_temp = fail_temp
+        self._brightness = brightness
+        self._recorded_at = recorded_at
 
-    def fetch_temperature(self, device_id: str, device_label: str) -> TemperatureReading | None:
-        """温湿度を返す（または例外を送出する）。"""
+    def fetch_device_status(self, device_id: str, device_label: str) -> DeviceStatusSnapshot:
+        """温湿度・明るさ・電池残量を返す（または例外を送出する）。"""
         if self._fail_temp:
             raise ExternalApiError("poll failed")
-        return TemperatureReading(
+        is_hub = device_id == "HUB1"
+        return DeviceStatusSnapshot(
             device_id=device_id,
             device_label=device_label,
-            temperature_c=31.0,
-            humidity_pct=55,
-            recorded_at_utc=datetime(2026, 12, 24, 3, 0, tzinfo=UTC),
+            temperature_c=31.0 if is_hub else None,
+            humidity_pct=55 if is_hub else None,
+            brightness=None if is_hub else self._brightness,
+            battery_pct=None if is_hub else 85,
+            recorded_at_utc=self._recorded_at or datetime.now(tz=UTC),
         )
 
 
@@ -91,16 +96,27 @@ def test_usecase_poll_cooldown_and_notifier_failure(tmp_path: Path) -> None:
         config=cfg,
         store=store,
         notifiers=[_FailingNotifier()],
-        switchbot_client=_StubSwitchBotClient(),
+        switchbot_client=_StubSwitchBotClient(brightness=None, recorded_at=noon),
     )
     first = usecase.run_monitoring_check(now_utc=noon)
     assert first.polled_temperatures == 1
     assert len(first.triggered_alerts) == 2
     assert "failing" in first.failed_notifiers
 
-    # クールダウン内・当日送信済みのため再送されない
+    # 当日送信済み（morning_missing）およびクールダウン内（high_temp）のため再送されない
     second = usecase.run_monitoring_check(now_utc=noon + timedelta(minutes=30), poll_temperatures=False)
     assert second.triggered_alerts == []
+
+    # 明るさ変化の初回記録と、同値 2 回目のスキップを検証
+    bright_uc = MimamoriUseCase(
+        config=cfg,
+        store=store,
+        notifiers=[],
+        switchbot_client=_StubSwitchBotClient(brightness="bright", recorded_at=noon),
+    )
+    bright_uc.run_monitoring_check(now_utc=noon + timedelta(minutes=35), poll_temperatures=True)
+    bright_uc.run_monitoring_check(now_utc=noon + timedelta(minutes=40), poll_temperatures=True)
+    assert len(store.list_sensor_events(noon - timedelta(hours=1))) == 1
 
     # 認証未設定・ポーリング失敗時は安全に 0 件で継続
     no_sb = MimamoriUseCase(config=_make_config(tmp_path, "", ""), store=store, notifiers=[], switchbot_client=None)
@@ -150,9 +166,10 @@ def test_fastapi_endpoints_and_auth(tmp_path: Path) -> None:
 
         status_resp = client.get("/api/status", headers=auth_header)
         assert status_resp.status_code == 200
-        assert status_resp.json()["today_event_count"] == 1
+        assert status_resp.json()["today_event_count"] == 2
+        assert len(status_resp.json()["device_statuses"]) == 1
 
-        assert client.get("/api/events?hours=24&limit=10", headers=auth_header).json()["total_count"] == 1
+        assert client.get("/api/events?hours=24&limit=10", headers=auth_header).json()["total_count"] == 2
         assert client.get("/api/temperatures?hours=24", headers=auth_header).json()["total_count"] == 2
 
         assert client.get("/").status_code == 200

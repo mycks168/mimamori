@@ -66,7 +66,39 @@
       tempMetaEl.textContent = "温湿度データなし";
     }
 
+    renderDeviceStatuses(data.device_statuses || []);
     renderAlerts(data.recent_alerts || []);
+  }
+
+  /**
+   * センサーごとの最新明るさ・電池残量カードを描画する。
+   */
+  function renderDeviceStatuses(items) {
+    const grid = document.getElementById("device-status-grid");
+    document.getElementById("device-status-count").textContent = `${items.length} 台`;
+    grid.replaceChildren();
+    if (!items.length) {
+      renderEmptyState(grid, "センサー状態はまだ取得されていません。");
+      return;
+    }
+    const brightnessMap = { bright: "明るい", dim: "暗い" };
+    for (const item of items) {
+      const tile = document.createElement("div");
+      tile.className = "device-tile";
+      const name = document.createElement("strong");
+      name.textContent = item.device_label;
+      const meta = document.createElement("div");
+      meta.className = "device-meta";
+      const bright = document.createElement("span");
+      bright.textContent = `明るさ: ${brightnessMap[item.brightness] || item.brightness || "-"}`;
+      const battery = document.createElement("span");
+      const isLow = item.battery_pct !== null && item.battery_pct <= 20;
+      battery.className = isLow ? "badge-warn" : "";
+      battery.textContent = `電池: ${item.battery_pct !== null ? `${item.battery_pct}%` : "-"}`;
+      meta.append(bright, battery);
+      tile.append(name, meta);
+      grid.appendChild(tile);
+    }
   }
 
   /**

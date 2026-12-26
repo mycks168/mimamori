@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 DeviceRole = Literal["activity", "temperature", "both"]
-EventKind = Literal["open", "close", "motion", "clear", "telemetry"]
-AlertKind = Literal["inactivity", "morning_missing", "high_temp", "low_temp", "daily_summary"]
+EventKind = Literal["open", "close", "motion", "clear", "brightness", "telemetry"]
+AlertKind = Literal["inactivity", "morning_missing", "high_temp", "low_temp", "low_battery", "daily_summary"]
 AlertSeverity = Literal["info", "warning", "critical"]
 WebhookPayloadFormat = Literal["slack", "json"]
 
@@ -33,6 +33,7 @@ class MonitoringRules:
     morning_deadline_hour: int | None = 10
     max_temperature_c: float | None = 29.0
     min_temperature_c: float | None = 10.0
+    min_battery_pct: int | None = 20
     daily_summary_hour: int | None = 21
     alert_cooldown_minutes: int = 180
 
@@ -92,6 +93,19 @@ class TemperatureReading:
     device_label: str
     temperature_c: float
     humidity_pct: int | None
+    recorded_at_utc: datetime
+
+
+@dataclass(frozen=True)
+class DeviceStatusSnapshot:
+    """SwitchBot API ポーリングで取得したデバイスの最新状態（温湿度・明るさ・電池残量）。"""
+
+    device_id: str
+    device_label: str
+    temperature_c: float | None
+    humidity_pct: int | None
+    brightness: str | None
+    battery_pct: int | None
     recorded_at_utc: datetime
 
 

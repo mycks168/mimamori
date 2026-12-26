@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from backend.common.errors import ConfigError
-from backend.entity.models import AlertRecord, SensorEvent, TemperatureReading
+from backend.entity.models import AlertRecord, DeviceStatusSnapshot, SensorEvent, TemperatureReading
 from backend.repository.config import load_app_config
 from backend.repository.sqlite_store import SqliteMimamoriStore, _parse_iso_utc
 
@@ -176,3 +176,21 @@ def test_sqlite_store_crud_and_queries(tmp_path: Path) -> None:
     assert latest_alert is not None
     assert latest_alert.title == "無反応"
     assert len(store.list_recent_alerts()) == 1
+
+    assert store.get_device_status("DEV1") is None
+    store.upsert_device_status(
+        DeviceStatusSnapshot(
+            device_id="DEV1",
+            device_label="冷蔵庫",
+            temperature_c=None,
+            humidity_pct=None,
+            brightness="bright",
+            battery_pct=95,
+            recorded_at_utc=now,
+        )
+    )
+    saved_status = store.get_device_status("DEV1")
+    assert saved_status is not None
+    assert saved_status.brightness == "bright"
+    assert saved_status.battery_pct == 95
+    assert len(store.list_device_statuses()) == 1

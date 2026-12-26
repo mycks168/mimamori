@@ -26,6 +26,7 @@ rules:
   morning_deadline_hour: 10  # 当日初反応の期限時刻 (0-23、null で無効)
   max_temperature_c: 29.0    # 高温アラートしきい値（null で無効）
   min_temperature_c: 10.0    # 低温アラートしきい値（null で無効）
+  min_battery_pct: 20        # 低電池アラートしきい値（%、null で無効）
   daily_summary_hour: 21     # 日次サマリー送信時刻 (0-23、null で無効)
   alert_cooldown_minutes: 180
 

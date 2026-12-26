@@ -7,6 +7,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from backend.entity.models import (
+    DeviceStatusSnapshot,
     MonitoringRules,
     NotificationMessage,
     SensorEvent,
@@ -27,6 +28,7 @@ class EvaluationInput:
     today_events: tuple[SensorEvent, ...]
     latest_temperature: TemperatureReading | None
     today_temperatures: tuple[TemperatureReading, ...]
+    device_statuses: tuple[DeviceStatusSnapshot, ...] = ()
 
 
 def _evaluate_inactivity(data: EvaluationInput, local_now: datetime) -> NotificationMessage | None:
@@ -121,6 +123,28 @@ def _evaluate_daily_summary(data: EvaluationInput, local_now: datetime) -> Notif
     )
 
 
+def _evaluate_low_battery(data: EvaluationInput) -> list[NotificationMessage]:
+    """電池残量が下限以下のセンサーについて低電池アラートを生成する。"""
+    threshold = data.rules.min_battery_pct
+    if threshold is None:
+        return []
+    messages: list[NotificationMessage] = []
+    for status in data.device_statuses:
+        if status.battery_pct is None or status.battery_pct > threshold:
+            continue
+        messages.append(
+            NotificationMessage(
+                alert_key=f"low_battery:{status.device_id}",
+                alert_kind="low_battery",
+                severity="warning",
+                title=f"電池低下アラート（{status.device_label} {status.battery_pct}%）",
+                body=f"{status.device_label} の電池残量が {status.battery_pct}% です（しきい値 {threshold}%）。早めの電池交換をおすすめします。",
+                created_at_utc=data.now_utc,
+            )
+        )
+    return messages
+
+
 def evaluate_monitoring_alerts(data: EvaluationInput) -> list[NotificationMessage]:
     """見守りスナップショットから発火すべき通知候補一覧を返す。"""
     local_now = data.now_utc.astimezone(ZoneInfo(data.timezone))
@@ -130,4 +154,6 @@ def evaluate_monitoring_alerts(data: EvaluationInput) -> list[NotificationMessag
         _evaluate_temperature(data),
         _evaluate_daily_summary(data, local_now),
     ]
-    return [item for item in candidates if item is not None]
+    results = [item for item in candidates if item is not None]
+    results.extend(_evaluate_low_battery(data))
+    return results
